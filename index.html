@@ -33,16 +33,20 @@
     <section class="card api-card" id="apiSection">
       <div class="card-header">
         <span class="step-badge">01</span>
-        <h2>Conecta tu API de Anthropic</h2>
+        <h2>Conecta tu API de Gemini</h2>
       </div>
-      <p class="card-desc">Necesitas una API key de <a href="https://console.anthropic.com" target="_blank">console.anthropic.com</a>. Tu clave nunca se envía a ningún servidor externo, solo se usa desde tu navegador.</p>
+      <!-- CAMBIO: Actualizamos el texto para reflejar que ahora
+           usamos Google Gemini en lugar de Anthropic -->
+      <p class="card-desc">Necesitas una API key de <a href="https://aistudio.google.com/app/apikey" target="_blank">Google AI Studio</a>. Tu clave nunca se envía a ningún servidor externo, solo se usa desde tu navegador.</p>
       <div class="input-row">
         <input
           type="password"
           id="apiKeyInput"
-          placeholder="sk-ant-api03-..."
+          placeholder="AIzaSy..."
           autocomplete="off"
         />
+        <!-- CAMBIO: placeholder actualizado de "sk-ant-api03-..."
+             a "AIzaSy..." que es el formato de las keys de Gemini -->
         <button class="btn btn-primary" id="saveApiBtn">Guardar</button>
       </div>
       <div class="status-indicator" id="apiStatus"></div>

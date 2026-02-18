@@ -3,10 +3,10 @@
   ================
   Lógica principal de la aplicación.
   Flujo:
-  1. Usuario guarda su API Key de Anthropic
+  1. Usuario guarda su API Key de Google Gemini
   2. Sube un PDF → PDF.js extrae el texto en el navegador
   3. Configura número/tipo/dificultad de preguntas
-  4. Se envía el texto a la API de Anthropic y Claude genera las preguntas en JSON
+  4. Se envía el texto a la API de Gemini y el modelo genera las preguntas en JSON
   5. Se renderiza el quiz interactivo
   6. Al final se muestra el puntaje
 */
@@ -25,58 +25,59 @@ pdfjsLib.GlobalWorkerOptions.workerSrc =
 // ============================================================
 const state = {
   apiKey: localStorage.getItem('studyai_apikey') || '',
-  pdfText: '',         // Texto extraído del PDF
-  pdfName: '',         // Nombre del archivo
-  pdfPages: 0,         // Total de páginas
-  questions: [],       // Array de preguntas generadas por Claude
-  answers: {},         // Respuestas del usuario { questionIndex: valor }
-  numQuestions: 5,     // Cuántas preguntas generar
+  pdfText: '',
+  pdfName: '',
+  pdfPages: 0,
+  questions: [],
+  answers: {},
+  numQuestions: 5,
 };
 
 // ============================================================
 // REFERENCIAS A ELEMENTOS DEL DOM
-// Las guardamos en variables para no tener que buscarlas
-// cada vez con querySelector (más eficiente)
+// Las guardamos en variables para no buscarlas cada vez
+// con querySelector — más eficiente
 // ============================================================
 const el = {
-  apiKeyInput:      document.getElementById('apiKeyInput'),
-  saveApiBtn:       document.getElementById('saveApiBtn'),
-  apiStatus:        document.getElementById('apiStatus'),
-  dropZone:         document.getElementById('dropZone'),
-  fileInput:        document.getElementById('fileInput'),
-  fileInfo:         document.getElementById('fileInfo'),
-  fileName:         document.getElementById('fileName'),
-  filePages:        document.getElementById('filePages'),
-  removeFile:       document.getElementById('removeFile'),
-  numMinus:         document.getElementById('numMinus'),
-  numPlus:          document.getElementById('numPlus'),
-  numDisplay:       document.getElementById('numDisplay'),
-  questionType:     document.getElementById('questionType'),
-  difficulty:       document.getElementById('difficulty'),
-  langOutput:       document.getElementById('langOutput'),
-  generateBtn:      document.getElementById('generateBtn'),
-  loadingSection:   document.getElementById('loadingSection'),
-  loadingText:      document.getElementById('loadingText'),
-  quizSection:      document.getElementById('quizSection'),
-  quizMeta:         document.getElementById('quizMeta'),
-  newQuizBtn:       document.getElementById('newQuizBtn'),
-  progressFill:     document.getElementById('progressFill'),
-  progressText:     document.getElementById('progressText'),
+  apiKeyInput:        document.getElementById('apiKeyInput'),
+  saveApiBtn:         document.getElementById('saveApiBtn'),
+  apiStatus:          document.getElementById('apiStatus'),
+  dropZone:           document.getElementById('dropZone'),
+  fileInput:          document.getElementById('fileInput'),
+  fileInfo:           document.getElementById('fileInfo'),
+  fileName:           document.getElementById('fileName'),
+  filePages:          document.getElementById('filePages'),
+  removeFile:         document.getElementById('removeFile'),
+  numMinus:           document.getElementById('numMinus'),
+  numPlus:            document.getElementById('numPlus'),
+  numDisplay:         document.getElementById('numDisplay'),
+  questionType:       document.getElementById('questionType'),
+  difficulty:         document.getElementById('difficulty'),
+  langOutput:         document.getElementById('langOutput'),
+  generateBtn:        document.getElementById('generateBtn'),
+  loadingSection:     document.getElementById('loadingSection'),
+  loadingText:        document.getElementById('loadingText'),
+  quizSection:        document.getElementById('quizSection'),
+  quizMeta:           document.getElementById('quizMeta'),
+  newQuizBtn:         document.getElementById('newQuizBtn'),
+  progressFill:       document.getElementById('progressFill'),
+  progressText:       document.getElementById('progressText'),
   questionsContainer: document.getElementById('questionsContainer'),
-  checkAnswersBtn:  document.getElementById('checkAnswersBtn'),
-  resultsPanel:     document.getElementById('resultsPanel'),
-  scoreNumber:      document.getElementById('scoreNumber'),
-  scoreTotal:       document.getElementById('scoreTotal'),
-  scoreLabel:       document.getElementById('scoreLabel'),
-  retryBtn:         document.getElementById('retryBtn'),
-  errorToast:       document.getElementById('errorToast'),
-  errorMsg:         document.getElementById('errorMsg'),
-  closeToast:       document.getElementById('closeToast'),
+  checkAnswersBtn:    document.getElementById('checkAnswersBtn'),
+  resultsPanel:       document.getElementById('resultsPanel'),
+  scoreNumber:        document.getElementById('scoreNumber'),
+  scoreTotal:         document.getElementById('scoreTotal'),
+  scoreLabel:         document.getElementById('scoreLabel'),
+  retryBtn:           document.getElementById('retryBtn'),
+  errorToast:         document.getElementById('errorToast'),
+  errorMsg:           document.getElementById('errorMsg'),
+  closeToast:         document.getElementById('closeToast'),
 };
 
 // ============================================================
-// INICIALIZACIÓN: SI YA HABÍA API KEY GUARDADA, LA MOSTRAMOS
-// localStorage persiste entre sesiones del navegador
+// INICIALIZACIÓN
+// Si ya había una API key guardada en localStorage, la cargamos
+// para que el usuario no tenga que escribirla cada vez
 // ============================================================
 if (state.apiKey) {
   el.apiKeyInput.value = state.apiKey;
@@ -84,14 +85,14 @@ if (state.apiKey) {
 }
 
 // ============================================================
-// EVENTO: GUARDAR API KEY
-// La guardamos en localStorage para que no tengan que
-// escribirla cada vez que abran la app
+// GUARDAR API KEY
+// CAMBIO: Gemini usa claves que empiezan con "AIza"
+// en lugar de "sk-ant-" que usaba Anthropic
 // ============================================================
 el.saveApiBtn.addEventListener('click', () => {
   const key = el.apiKeyInput.value.trim();
-  if (!key || !key.startsWith('sk-ant-')) {
-    setApiStatus('err', '✗ La clave debe empezar con sk-ant-');
+  if (!key || !key.startsWith('AIza')) {
+    setApiStatus('err', '✗ La clave debe empezar con AIza');
     return;
   }
   state.apiKey = key;
@@ -105,21 +106,17 @@ function setApiStatus(type, msg) {
 }
 
 // ============================================================
-// DRAG & DROP — ZONA DE CARGA DEL PDF
-// Soportamos tanto arrastrar archivos como hacer clic
+// DRAG & DROP
+// Soportamos arrastrar archivos y hacer clic para seleccionar
 // ============================================================
-
-// Click en la zona abre el selector de archivos nativo
 el.dropZone.addEventListener('click', () => el.fileInput.click());
 
-// Cuando el usuario selecciona un archivo con el diálogo
 el.fileInput.addEventListener('change', (e) => {
   if (e.target.files[0]) handleFile(e.target.files[0]);
 });
 
-// Eventos de drag & drop para feedback visual
 el.dropZone.addEventListener('dragover', (e) => {
-  e.preventDefault(); // IMPORTANTE: prevenir comportamiento por defecto del navegador
+  e.preventDefault();
   el.dropZone.classList.add('drag-over');
 });
 
@@ -138,7 +135,6 @@ el.dropZone.addEventListener('drop', (e) => {
   }
 });
 
-// Botón para quitar el archivo cargado
 el.removeFile.addEventListener('click', () => {
   state.pdfText = '';
   state.pdfName = '';
@@ -150,9 +146,9 @@ el.removeFile.addEventListener('click', () => {
 });
 
 // ============================================================
-// FUNCIÓN: PROCESAR EL PDF CON PDF.JS
-// PDF.js lee el archivo en el navegador y extrae el texto
-// página por página. No necesitamos servidor para esto.
+// PROCESAR PDF CON PDF.JS
+// Lee el archivo en el navegador y extrae el texto página
+// por página. No necesitamos servidor para esto.
 // ============================================================
 async function handleFile(file) {
   if (file.type !== 'application/pdf') {
@@ -160,7 +156,6 @@ async function handleFile(file) {
     return;
   }
 
-  // Mostramos info del archivo inmediatamente para feedback visual
   state.pdfName = file.name;
   el.fileName.textContent = file.name;
   el.filePages.textContent = 'Leyendo...';
@@ -168,29 +163,21 @@ async function handleFile(file) {
   el.dropZone.classList.add('hidden');
 
   try {
-    // FileReader convierte el archivo a ArrayBuffer (binario)
-    // que es lo que PDF.js necesita para leerlo
     const arrayBuffer = await readFileAsArrayBuffer(file);
-
-    // Cargamos el PDF con PDF.js
     const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
     state.pdfPages = pdf.numPages;
     el.filePages.textContent = `${pdf.numPages} páginas`;
 
-    // Extraemos el texto de TODAS las páginas
-    // Usamos Promise.all para procesar páginas en paralelo (más rápido)
     const pageTexts = [];
     for (let i = 1; i <= pdf.numPages; i++) {
       const page = await pdf.getPage(i);
       const textContent = await page.getTextContent();
-      // Unimos todos los fragmentos de texto de la página
       const pageText = textContent.items.map(item => item.str).join(' ');
       pageTexts.push(pageText);
     }
 
     state.pdfText = pageTexts.join('\n\n');
 
-    // Verificamos que haya contenido (algunos PDFs son solo imágenes)
     if (state.pdfText.trim().length < 50) {
       showError('No se pudo extraer texto del PDF. Puede ser un PDF escaneado sin OCR.');
       el.fileInfo.classList.add('hidden');
@@ -208,7 +195,7 @@ async function handleFile(file) {
   }
 }
 
-// Utilidad: convierte File a ArrayBuffer usando Promise
+// Convierte File a ArrayBuffer — es lo que PDF.js necesita
 function readFileAsArrayBuffer(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -219,7 +206,7 @@ function readFileAsArrayBuffer(file) {
 }
 
 // ============================================================
-// CONTROL NUMÉRICO: + y − para número de preguntas
+// CONTROL NUMÉRICO DE PREGUNTAS
 // Limitamos entre 1 y 20 preguntas
 // ============================================================
 el.numMinus.addEventListener('click', () => {
@@ -237,7 +224,7 @@ el.numPlus.addEventListener('click', () => {
 });
 
 // ============================================================
-// ACTUALIZAR ESTADO DEL BOTÓN GENERAR
+// BOTÓN GENERAR
 // Solo se activa si hay PDF cargado Y API key guardada
 // ============================================================
 function updateGenerateBtn() {
@@ -245,18 +232,16 @@ function updateGenerateBtn() {
   el.generateBtn.disabled = !ready;
 }
 
-// Cuando el usuario escribe en el input de API key
 el.apiKeyInput.addEventListener('input', updateGenerateBtn);
 
 // ============================================================
-// EVENTO PRINCIPAL: GENERAR PREGUNTAS
-// Aquí llamamos a la API de Anthropic con el texto del PDF
+// GENERAR PREGUNTAS — EVENTO PRINCIPAL
 // ============================================================
 el.generateBtn.addEventListener('click', generateQuestions);
 
 async function generateQuestions() {
   if (!state.apiKey) {
-    showError('Primero guarda tu API key de Anthropic');
+    showError('Primero guarda tu API key de Gemini');
     return;
   }
   if (!state.pdfText) {
@@ -264,17 +249,14 @@ async function generateQuestions() {
     return;
   }
 
-  // Mostramos la pantalla de carga y ocultamos las demás
   showLoading('Analizando el contenido del PDF...');
 
   try {
-    const questions = await callClaudeAPI();
+    const questions = await callGeminiAPI();
     state.questions = questions;
     state.answers = {};
-
     hideLoading();
     renderQuiz();
-
   } catch (err) {
     hideLoading();
     showError(err.message);
@@ -282,44 +264,59 @@ async function generateQuestions() {
 }
 
 // ============================================================
-// FUNCIÓN: LLAMAR A LA API DE ANTHROPIC
-// Enviamos el texto del PDF y le pedimos a Claude que genere
-// preguntas en formato JSON estructurado
+// LLAMADA A LA API DE GOOGLE GEMINI
+//
+// CAMBIOS RESPECTO A ANTHROPIC:
+//
+// 1. URL: Gemini usa https://generativelanguage.googleapis.com
+//    La API key va como ?key=... en la URL (query param),
+//    NO en los headers como hacía Anthropic.
+//
+// 2. Headers: Solo se necesita Content-Type.
+//    Se eliminaron: x-api-key, anthropic-version y
+//    anthropic-dangerous-direct-browser-access.
+//
+// 3. Body: Gemini usa:
+//      { contents: [{ parts: [{ text: "..." }] }] }
+//    Anthropic usaba:
+//      { messages: [{ role: "user", content: "..." }] }
+//
+// 4. Respuesta: Gemini devuelve el texto en:
+//      data.candidates[0].content.parts[0].text
+//    Anthropic lo devolvía en:
+//      data.content[0].text
+//
+// 5. Modelo: "gemini-2.0-flash" — rápido y económico
 // ============================================================
-async function callClaudeAPI() {
-  const type    = el.questionType.value;
-  const diff    = el.difficulty.value;
-  const lang    = el.langOutput.value;
-  const num     = state.numQuestions;
+async function callGeminiAPI() {
+  const type = el.questionType.value;
+  const diff = el.difficulty.value;
+  const lang = el.langOutput.value;
+  const num  = state.numQuestions;
 
   // Limitamos el texto a ~15,000 caracteres para no exceder
-  // el límite del contexto de la API y mantener costos bajos
+  // el límite del contexto y mantener costos bajos
   const textPreview = state.pdfText.slice(0, 15000);
 
-  // Instrucciones de idioma para Claude
   const langInstruction = {
     auto: 'Use the same language as the document.',
     es:   'Generate all questions and answers in Spanish.',
     en:   'Generate all questions and answers in English.',
   }[lang];
 
-  // Instrucciones de tipo de pregunta
   const typeInstruction = {
-    multiple: `Generate ${num} multiple choice questions, each with 4 options (A, B, C, D), exactly one correct answer, and a brief explanation.`,
-    open:     `Generate ${num} open-ended questions. For each, provide a model answer.`,
-    truefalse:`Generate ${num} true/false questions. For each, indicate the correct answer and explain why.`,
-    mixed:    `Generate a mix of question types: some multiple choice (4 options), some true/false, and some open-ended. Total: ${num} questions.`,
+    multiple:  `Generate ${num} multiple choice questions, each with 4 options (A, B, C, D), exactly one correct answer, and a brief explanation.`,
+    open:      `Generate ${num} open-ended questions. For each, provide a model answer.`,
+    truefalse: `Generate ${num} true/false questions. For each, indicate the correct answer and explain why.`,
+    mixed:     `Generate a mix of question types: some multiple choice (4 options), some true/false, and some open-ended. Total: ${num} questions.`,
   }[type];
 
-  // Instrucciones de dificultad
   const diffMap = {
-    easy: 'easy and suitable for beginners — focus on basic recall and simple concepts',
+    easy:   'easy and suitable for beginners — focus on basic recall and simple concepts',
     medium: 'intermediate — include some analysis and application of concepts',
-    hard: 'challenging — require deep understanding, inference, and critical thinking',
+    hard:   'challenging — require deep understanding, inference, and critical thinking',
   };
 
-  // Construimos el prompt para Claude
-  // El JSON schema le da estructura exacta a la respuesta
   const prompt = `
 You are an expert educator. Analyze the following document and generate study questions.
 
@@ -335,7 +332,7 @@ JSON format to use:
   {
     "type": "multiple" | "open" | "truefalse",
     "question": "Question text here",
-    "options": ["A. ...", "B. ...", "C. ...", "D. ..."],  // only for "multiple" type
+    "options": ["A. ...", "B. ...", "C. ...", "D. ..."],
     "correctAnswer": "A" | "B" | "C" | "D" | "true" | "false" | "model answer text",
     "explanation": "Brief explanation of the correct answer"
   }
@@ -348,41 +345,58 @@ ${textPreview}
 
 Generate the questions now:`;
 
-  el.loadingText.textContent = 'Claude está generando tus preguntas...';
+  el.loadingText.textContent = 'Gemini está generando tus preguntas...';
 
-  // Llamada a la API de Anthropic
-  const response = await fetch('https://api.anthropic.com/v1/messages', {
+  // CAMBIO: La API key va en la URL como ?key=...
+  // Gemini no usa headers de autenticación como Anthropic
+  const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${state.apiKey}`;
+
+  const response = await fetch(GEMINI_URL, {
     method: 'POST',
     headers: {
+      // CAMBIO: Solo Content-Type. Eliminamos todos los headers
+      // propietarios de Anthropic que ya no aplican aquí.
       'Content-Type': 'application/json',
-      'x-api-key': state.apiKey,
-      'anthropic-version': '2023-06-01',
-      // Esta cabecera es necesaria para llamadas desde el navegador
-      'anthropic-dangerous-direct-browser-access': 'true',
     },
     body: JSON.stringify({
-      model: 'claude-sonnet-4-20250514',
-      max_tokens: 4096,
-      messages: [
-        { role: 'user', content: prompt }
+      // CAMBIO: Estructura del body para Gemini.
+      // "contents" con "parts" en lugar de "messages" con "role/content"
+      contents: [
+        {
+          parts: [
+            { text: prompt }
+          ]
+        }
       ],
+      // CAMBIO: generationConfig reemplaza los parámetros de nivel
+      // superior de Anthropic. max_tokens se llama maxOutputTokens.
+      generationConfig: {
+        maxOutputTokens: 4096,
+        temperature: 0.7,
+      }
     }),
   });
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
-    if (response.status === 401) throw new Error('API key inválida. Verifica tu clave de Anthropic.');
+    if (response.status === 400) throw new Error('API key inválida o request incorrecto. Verifica tu clave de Gemini.');
+    if (response.status === 403) throw new Error('Sin permisos. Verifica que Gemini API esté habilitada en tu proyecto de Google Cloud.');
     if (response.status === 429) throw new Error('Límite de peticiones alcanzado. Espera un momento.');
     throw new Error(errorData.error?.message || `Error de API: ${response.status}`);
   }
 
   const data = await response.json();
-  const rawText = data.content[0].text;
 
-  // Parseamos el JSON que devolvió Claude
-  // A veces Claude incluye texto extra, así que buscamos el array
+  // CAMBIO: Lectura de la respuesta de Gemini
+  // Anthropic: data.content[0].text
+  // Gemini:    data.candidates[0].content.parts[0].text
+  const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+
+  if (!rawText) {
+    throw new Error('Gemini no devolvió contenido. Intenta de nuevo.');
+  }
+
   try {
-    // Extraemos solo la parte del JSON con regex
     const jsonMatch = rawText.match(/\[[\s\S]*\]/);
     if (!jsonMatch) throw new Error('No se encontró JSON en la respuesta');
     const questions = JSON.parse(jsonMatch[0]);
@@ -392,37 +406,38 @@ Generate the questions now:`;
     return questions;
   } catch (e) {
     console.error('Raw response:', rawText);
-    throw new Error('Error al procesar la respuesta de Claude. Intenta de nuevo.');
+    throw new Error('Error al procesar la respuesta de Gemini. Intenta de nuevo.');
   }
 }
 
 // ============================================================
-// FUNCIÓN: RENDERIZAR EL QUIZ EN EL DOM
+// RENDERIZAR EL QUIZ EN EL DOM
 // Recorremos el array de preguntas y creamos el HTML dinámico
 // ============================================================
 function renderQuiz() {
   el.questionsContainer.innerHTML = '';
   state.answers = {};
 
-  // Metadatos del quiz
   el.quizMeta.textContent = `${state.questions.length} preguntas · ${state.pdfName}`;
 
-  // Renderizamos cada pregunta
   state.questions.forEach((q, index) => {
     const card = document.createElement('div');
     card.className = 'question-card';
     card.style.animationDelay = `${index * 0.08}s`;
 
-    const typeLabels = { multiple: 'Opción múltiple', open: 'Respuesta abierta', truefalse: 'Verdadero o Falso' };
+    const typeLabels = {
+      multiple:  'Opción múltiple',
+      open:      'Respuesta abierta',
+      truefalse: 'Verdadero o Falso'
+    };
     const typeLabel = typeLabels[q.type] || 'Pregunta';
 
     let inputHTML = '';
 
     if (q.type === 'multiple' && q.options) {
-      // Renderizamos las opciones como botones
       const optionsHTML = q.options.map((opt, i) => {
         const letters = ['A', 'B', 'C', 'D'];
-        const optText = opt.replace(/^[A-D]\.\s*/, ''); // Removemos el prefijo si ya existe
+        const optText = opt.replace(/^[A-D]\.\s*/, '');
         return `
           <li>
             <button class="option-btn" data-index="${index}" data-value="${letters[i]}">
@@ -434,7 +449,6 @@ function renderQuiz() {
       inputHTML = `<ul class="options-list">${optionsHTML}</ul>`;
 
     } else if (q.type === 'truefalse') {
-      // Botones de Verdadero / Falso
       inputHTML = `
         <div class="tf-group">
           <button class="tf-btn" data-index="${index}" data-value="true">✓ Verdadero</button>
@@ -442,7 +456,6 @@ function renderQuiz() {
         </div>`;
 
     } else {
-      // Textarea para respuesta abierta
       inputHTML = `<textarea
         class="open-answer"
         data-index="${index}"
@@ -460,61 +473,48 @@ function renderQuiz() {
     el.questionsContainer.appendChild(card);
   });
 
-  // Mostramos la sección del quiz
   el.quizSection.classList.remove('hidden');
   el.resultsPanel.classList.add('hidden');
   el.checkAnswersBtn.textContent = 'Ver resultados';
   el.checkAnswersBtn.disabled = false;
 
-  // Iniciamos la barra de progreso
   updateProgress();
 
-  // Delegación de eventos para las opciones de respuesta
-  // Usamos event delegation (un solo listener en el contenedor)
-  // en lugar de un listener por cada botón — más eficiente
+  // Usamos event delegation — un solo listener en el contenedor
+  // en lugar de uno por cada botón, más eficiente
   el.questionsContainer.addEventListener('click', handleAnswerClick);
   el.questionsContainer.addEventListener('input', handleTextInput);
 
-  // Hacemos scroll suave hasta el quiz
   el.quizSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 // ============================================================
-// MANEJADOR DE CLICKS EN OPCIONES DEL QUIZ
+// MANEJADORES DE RESPUESTAS
 // ============================================================
 function handleAnswerClick(e) {
-  // Opción múltiple
   const optBtn = e.target.closest('.option-btn');
   if (optBtn && !optBtn.disabled) {
     const index = parseInt(optBtn.dataset.index);
     const value = optBtn.dataset.value;
-
-    // Deseleccionamos todas las opciones de esta pregunta
     const allOpts = el.questionsContainer.querySelectorAll(`.option-btn[data-index="${index}"]`);
     allOpts.forEach(b => b.classList.remove('selected'));
-
-    // Seleccionamos la elegida
     optBtn.classList.add('selected');
     state.answers[index] = value;
     updateProgress();
   }
 
-  // Verdadero / Falso
   const tfBtn = e.target.closest('.tf-btn');
   if (tfBtn && !tfBtn.disabled) {
     const index = parseInt(tfBtn.dataset.index);
     const value = tfBtn.dataset.value;
-
     const allTf = el.questionsContainer.querySelectorAll(`.tf-btn[data-index="${index}"]`);
     allTf.forEach(b => b.classList.remove('selected'));
-
     tfBtn.classList.add('selected');
     state.answers[index] = value;
     updateProgress();
   }
 }
 
-// Capturamos cambios en los textareas de respuesta abierta
 function handleTextInput(e) {
   if (e.target.classList.contains('open-answer')) {
     const index = parseInt(e.target.dataset.index);
@@ -524,33 +524,31 @@ function handleTextInput(e) {
 }
 
 // ============================================================
-// ACTUALIZAR BARRA DE PROGRESO
+// BARRA DE PROGRESO
 // Muestra cuántas preguntas ha respondido el usuario
 // ============================================================
 function updateProgress() {
   const answered = Object.keys(state.answers).filter(k => state.answers[k] !== '').length;
   const total = state.questions.length;
   const pct = total > 0 ? (answered / total) * 100 : 0;
-
   el.progressFill.style.width = pct + '%';
   el.progressText.textContent = `${answered} / ${total}`;
 }
 
 // ============================================================
-// EVENTO: VER RESULTADOS
+// VER RESULTADOS
 // Corregimos las respuestas y mostramos feedback visual
 // ============================================================
 el.checkAnswersBtn.addEventListener('click', checkAnswers);
 
 function checkAnswers() {
   let score = 0;
-  let gradeable = 0; // Solo contamos preguntas no abiertas en el score
+  let gradeable = 0;
 
   state.questions.forEach((q, index) => {
     const userAnswer = state.answers[index];
     const card = el.questionsContainer.children[index];
 
-    // Creamos o actualizamos la explicación
     let explanationEl = card.querySelector('.answer-explanation');
     if (!explanationEl) {
       explanationEl = document.createElement('div');
@@ -563,15 +561,10 @@ function checkAnswers() {
       const allOpts = card.querySelectorAll('.option-btn');
       allOpts.forEach(btn => {
         btn.disabled = true;
-        // Marcamos la respuesta correcta en verde
         if (btn.dataset.value === q.correctAnswer) btn.classList.add('correct');
-        // Marcamos la incorrecta del usuario en rojo
-        if (btn.dataset.value === userAnswer && userAnswer !== q.correctAnswer) {
-          btn.classList.add('incorrect');
-        }
+        if (btn.dataset.value === userAnswer && userAnswer !== q.correctAnswer) btn.classList.add('incorrect');
         btn.classList.remove('selected');
       });
-
       if (userAnswer === q.correctAnswer) score++;
       explanationEl.innerHTML = `<strong>Respuesta correcta: ${q.correctAnswer}</strong> — ${escapeHtml(q.explanation || '')}`;
 
@@ -582,40 +575,31 @@ function checkAnswers() {
       allTf.forEach(btn => {
         btn.disabled = true;
         if (btn.dataset.value === correct) btn.classList.add('correct');
-        if (btn.dataset.value === userAnswer && userAnswer !== correct) {
-          btn.classList.add('incorrect');
-        }
+        if (btn.dataset.value === userAnswer && userAnswer !== correct) btn.classList.add('incorrect');
         btn.classList.remove('selected');
       });
-
       if (userAnswer === correct) score++;
       explanationEl.innerHTML = `<strong>Respuesta: ${correct === 'true' ? 'Verdadero' : 'Falso'}</strong> — ${escapeHtml(q.explanation || '')}`;
 
     } else {
-      // Preguntas abiertas: mostramos la respuesta modelo
       const textarea = card.querySelector('.open-answer');
       if (textarea) textarea.disabled = true;
       explanationEl.innerHTML = `<strong>Respuesta modelo:</strong> ${escapeHtml(q.correctAnswer || '')}`;
     }
   });
 
-  // Mostramos el panel de resultados
-  const scoreLabel = getScoreLabel(score, gradeable);
   el.scoreNumber.textContent = score;
   el.scoreTotal.textContent = `/ ${gradeable}`;
-  el.scoreLabel.textContent = scoreLabel;
-
+  el.scoreLabel.textContent = getScoreLabel(score, gradeable);
   el.resultsPanel.classList.remove('hidden');
   el.checkAnswersBtn.disabled = true;
-
-  // Scroll hasta los resultados
   el.resultsPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function getScoreLabel(score, total) {
   if (total === 0) return 'Completa las preguntas para ver tu resultado';
   const pct = score / total;
-  if (pct === 1) return '¡Perfecto! Dominaste el tema 🎉';
+  if (pct === 1)  return '¡Perfecto! Dominaste el tema 🎉';
   if (pct >= 0.8) return '¡Excelente trabajo! Casi perfecto';
   if (pct >= 0.6) return 'Buen intento. Repasa los temas fallados';
   if (pct >= 0.4) return 'Sigue practicando. ¡Vas por buen camino!';
@@ -629,15 +613,12 @@ el.newQuizBtn.addEventListener('click', () => {
   el.quizSection.classList.add('hidden');
   state.questions = [];
   state.answers = {};
-  // Hacemos scroll al inicio
   document.querySelector('.header').scrollIntoView({ behavior: 'smooth' });
 });
 
 el.retryBtn.addEventListener('click', () => {
-  // Recargamos el quiz desde cero con las mismas preguntas
   el.resultsPanel.classList.add('hidden');
 
-  // Re-habilitamos todas las opciones
   const allBtns = el.questionsContainer.querySelectorAll('.option-btn, .tf-btn');
   allBtns.forEach(btn => {
     btn.disabled = false;
@@ -645,10 +626,7 @@ el.retryBtn.addEventListener('click', () => {
   });
 
   const textareas = el.questionsContainer.querySelectorAll('.open-answer');
-  textareas.forEach(t => {
-    t.disabled = false;
-    t.value = '';
-  });
+  textareas.forEach(t => { t.disabled = false; t.value = ''; });
 
   const explanations = el.questionsContainer.querySelectorAll('.answer-explanation');
   explanations.forEach(e => e.remove());
@@ -656,7 +634,6 @@ el.retryBtn.addEventListener('click', () => {
   state.answers = {};
   el.checkAnswersBtn.disabled = false;
   updateProgress();
-
   el.quizSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
 
@@ -667,7 +644,6 @@ function showLoading(msg) {
   el.loadingText.textContent = msg;
   el.loadingSection.classList.remove('hidden');
   el.quizSection.classList.add('hidden');
-  // Scroll hasta el loading
   el.loadingSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
@@ -691,8 +667,8 @@ el.closeToast.addEventListener('click', () => {
 
 // ============================================================
 // UTILIDAD: ESCAPAR HTML para evitar XSS
-// Siempre escapamos texto que viene de fuentes externas
-// antes de insertarlo en el DOM con innerHTML
+// Siempre escapamos texto de fuentes externas antes de
+// insertarlo en el DOM con innerHTML
 // ============================================================
 function escapeHtml(str) {
   if (!str) return '';
