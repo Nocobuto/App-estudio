@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>StudyAI — Aprende con IA</title>
+
+  <!-- PDF.js para leer el contenido del PDF en el navegador sin servidor -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+  <!-- Google Fonts: Playfair Display (elegante) + DM Sans (legible) -->
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+
+  <link rel="stylesheet" href="style.css"/>
+</head>
+<body>
+
+  <!-- ===== HEADER ===== -->
+  <header class="header">
+    <div class="header-inner">
+      <div class="logo">
+        <span class="logo-icon">◈</span>
+        <span class="logo-text">StudyAI</span>
+      </div>
+      <p class="header-tagline">Sube un PDF → Genera preguntas → Aprende</p>
+    </div>
+  </header>
+
+  <!-- ===== MAIN ===== -->
+  <main class="main">
+
+    <!-- SECCIÓN: API KEY -->
+    <section class="card api-card" id="apiSection">
+      <div class="card-header">
+        <span class="step-badge">01</span>
+        <h2>Conecta tu API de Anthropic</h2>
+      </div>
+      <p class="card-desc">Necesitas una API key de <a href="https://console.anthropic.com" target="_blank">console.anthropic.com</a>. Tu clave nunca se envía a ningún servidor externo, solo se usa desde tu navegador.</p>
+      <div class="input-row">
+        <input
+          type="password"
+          id="apiKeyInput"
+          placeholder="sk-ant-api03-..."
+          autocomplete="off"
+        />
+        <button class="btn btn-primary" id="saveApiBtn">Guardar</button>
+      </div>
+      <div class="status-indicator" id="apiStatus"></div>
+    </section>
+
+    <!-- SECCIÓN: SUBIR PDF -->
+    <section class="card upload-card" id="uploadSection">
+      <div class="card-header">
+        <span class="step-badge">02</span>
+        <h2>Sube tu PDF</h2>
+      </div>
+      <p class="card-desc">Acepta PDFs en cualquier idioma. El texto se extrae directamente en tu navegador.</p>
+
+      <!-- Zona de drag & drop -->
+      <div class="drop-zone" id="dropZone">
+        <div class="drop-icon">📄</div>
+        <p class="drop-title">Arrastra tu PDF aquí</p>
+        <p class="drop-sub">o haz clic para seleccionar</p>
+        <input type="file" id="fileInput" accept=".pdf" hidden/>
+      </div>
+
+      <!-- Info del archivo cargado -->
+      <div class="file-info hidden" id="fileInfo">
+        <span class="file-icon">✓</span>
+        <div class="file-details">
+          <span class="file-name" id="fileName"></span>
+          <span class="file-pages" id="filePages"></span>
+        </div>
+        <button class="btn-icon" id="removeFile" title="Quitar archivo">✕</button>
+      </div>
+    </section>
+
+    <!-- SECCIÓN: CONFIGURACIÓN DE PREGUNTAS -->
+    <section class="card config-card" id="configSection">
+      <div class="card-header">
+        <span class="step-badge">03</span>
+        <h2>Configura las preguntas</h2>
+      </div>
+
+      <div class="config-grid">
+        <div class="config-item">
+          <label for="numQuestions">Número de preguntas</label>
+          <div class="number-control">
+            <button class="num-btn" id="numMinus">−</button>
+            <span id="numDisplay">5</span>
+            <button class="num-btn" id="numPlus">+</button>
+          </div>
+        </div>
+
+        <div class="config-item">
+          <label for="questionType">Tipo de preguntas</label>
+          <div class="select-wrapper">
+            <select id="questionType">
+              <option value="multiple">Opción múltiple</option>
+              <option value="open">Preguntas abiertas</option>
+              <option value="truefalse">Verdadero / Falso</option>
+              <option value="mixed">Mixtas</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="config-item">
+          <label for="difficulty">Dificultad</label>
+          <div class="select-wrapper">
+            <select id="difficulty">
+              <option value="easy">Fácil</option>
+              <option value="medium" selected>Intermedia</option>
+              <option value="hard">Difícil</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="config-item">
+          <label for="langOutput">Idioma de las preguntas</label>
+          <div class="select-wrapper">
+            <select id="langOutput">
+              <option value="auto">Automático (igual al PDF)</option>
+              <option value="es">Español</option>
+              <option value="en">English</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <button class="btn btn-generate" id="generateBtn" disabled>
+        <span class="btn-text">Generar preguntas</span>
+        <span class="btn-icon-right">→</span>
+      </button>
+    </section>
+
+    <!-- SECCIÓN: LOADING -->
+    <section class="loading-section hidden" id="loadingSection">
+      <div class="loading-animation">
+        <div class="loading-ring"></div>
+        <div class="loading-ring ring2"></div>
+        <div class="loading-ring ring3"></div>
+      </div>
+      <p class="loading-text" id="loadingText">Extrayendo texto del PDF...</p>
+    </section>
+
+    <!-- SECCIÓN: QUIZ -->
+    <section class="quiz-section hidden" id="quizSection">
+      <div class="quiz-header">
+        <div>
+          <h2 class="quiz-title">Tu quiz está listo</h2>
+          <p class="quiz-meta" id="quizMeta"></p>
+        </div>
+        <button class="btn btn-outline" id="newQuizBtn">Nuevo quiz</button>
+      </div>
+
+      <!-- Progreso -->
+      <div class="progress-bar-wrapper">
+        <div class="progress-bar-track">
+          <div class="progress-bar-fill" id="progressFill"></div>
+        </div>
+        <span class="progress-text" id="progressText">0 / 0</span>
+      </div>
+
+      <!-- Preguntas -->
+      <div id="questionsContainer"></div>
+
+      <!-- Botón de verificar / siguiente -->
+      <div class="quiz-actions">
+        <button class="btn btn-primary btn-large" id="checkAnswersBtn">Ver resultados</button>
+      </div>
+
+      <!-- Resultados -->
+      <div class="results-panel hidden" id="resultsPanel">
+        <div class="results-score">
+          <span class="score-number" id="scoreNumber">0</span>
+          <span class="score-total" id="scoreTotal">/0</span>
+        </div>
+        <p class="score-label" id="scoreLabel"></p>
+        <button class="btn btn-primary" id="retryBtn">Intentar de nuevo</button>
+      </div>
+    </section>
+
+    <!-- SECCIÓN: ERROR -->
+    <div class="error-toast hidden" id="errorToast">
+      <span class="error-icon">⚠</span>
+      <span id="errorMsg"></span>
+      <button class="toast-close" id="closeToast">✕</button>
+    </div>
+
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="footer">
+    <p>StudyAI — Tu PDF. Tus preguntas. Tu aprendizaje.</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
