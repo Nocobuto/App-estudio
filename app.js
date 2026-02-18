@@ -13,15 +13,12 @@
 
 // ============================================================
 // CONFIGURACIÓN DE PDF.JS
-// Necesario para que PDF.js pueda usar su worker (proceso
-// separado para no bloquear la UI del navegador)
 // ============================================================
 pdfjsLib.GlobalWorkerOptions.workerSrc =
   'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
 // ============================================================
 // ESTADO GLOBAL DE LA APLICACIÓN
-// Guardamos todo en un objeto para tener control central
 // ============================================================
 const state = {
   apiKey: localStorage.getItem('studyai_apikey') || '',
@@ -35,8 +32,6 @@ const state = {
 
 // ============================================================
 // REFERENCIAS A ELEMENTOS DEL DOM
-// Las guardamos en variables para no buscarlas cada vez
-// con querySelector — más eficiente
 // ============================================================
 const el = {
   apiKeyInput:        document.getElementById('apiKeyInput'),
@@ -76,8 +71,6 @@ const el = {
 
 // ============================================================
 // INICIALIZACIÓN
-// Si ya había una API key guardada en localStorage, la cargamos
-// para que el usuario no tenga que escribirla cada vez
 // ============================================================
 if (state.apiKey) {
   el.apiKeyInput.value = state.apiKey;
@@ -86,8 +79,6 @@ if (state.apiKey) {
 
 // ============================================================
 // GUARDAR API KEY
-// CAMBIO: Gemini usa claves que empiezan con "AIza"
-// en lugar de "sk-ant-" que usaba Anthropic
 // ============================================================
 el.saveApiBtn.addEventListener('click', () => {
   const key = el.apiKeyInput.value.trim();
@@ -107,7 +98,6 @@ function setApiStatus(type, msg) {
 
 // ============================================================
 // DRAG & DROP
-// Soportamos arrastrar archivos y hacer clic para seleccionar
 // ============================================================
 el.dropZone.addEventListener('click', () => el.fileInput.click());
 
@@ -147,8 +137,6 @@ el.removeFile.addEventListener('click', () => {
 
 // ============================================================
 // PROCESAR PDF CON PDF.JS
-// Lee el archivo en el navegador y extrae el texto página
-// por página. No necesitamos servidor para esto.
 // ============================================================
 async function handleFile(file) {
   if (file.type !== 'application/pdf') {
@@ -195,7 +183,6 @@ async function handleFile(file) {
   }
 }
 
-// Convierte File a ArrayBuffer — es lo que PDF.js necesita
 function readFileAsArrayBuffer(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -207,7 +194,6 @@ function readFileAsArrayBuffer(file) {
 
 // ============================================================
 // CONTROL NUMÉRICO DE PREGUNTAS
-// Limitamos entre 1 y 20 preguntas
 // ============================================================
 el.numMinus.addEventListener('click', () => {
   if (state.numQuestions > 1) {
@@ -225,7 +211,6 @@ el.numPlus.addEventListener('click', () => {
 
 // ============================================================
 // BOTÓN GENERAR
-// Solo se activa si hay PDF cargado Y API key guardada
 // ============================================================
 function updateGenerateBtn() {
   const ready = state.pdfText.length > 0 && state.apiKey.length > 0;
@@ -264,29 +249,34 @@ async function generateQuestions() {
 }
 
 // ============================================================
+// UTILIDAD: ESPERAR N SEGUNDOS
+// ============================================================
+function wait(seconds) {
+  return new Promise(resolve => setTimeout(resolve, seconds * 1000));
+}
+
+// ============================================================
+// UTILIDAD: COUNTDOWN EN EL LOADING
+// ============================================================
+async function showCountdown(seconds, attempt, maxRetries) {
+  for (let i = seconds; i > 0; i--) {
+    el.loadingText.textContent = `Límite de API alcanzado. Reintentando en ${i}s... (intento ${attempt}/${maxRetries})`;
+    await wait(1);
+  }
+}
+
+// ============================================================
 // LLAMADA A LA API DE GOOGLE GEMINI
 //
-// CAMBIOS RESPECTO A ANTHROPIC:
+// CAMBIO: Se usa la API v1 en lugar de v1beta.
+// La URL cambia de:
+//   generativelanguage.googleapis.com/v1beta/models/...
+// a:
+//   generativelanguage.googleapis.com/v1/models/...
 //
-// 1. URL: Gemini usa https://generativelanguage.googleapis.com
-//    La API key va como ?key=... en la URL (query param),
-//    NO en los headers como hacía Anthropic.
-//
-// 2. Headers: Solo se necesita Content-Type.
-//    Se eliminaron: x-api-key, anthropic-version y
-//    anthropic-dangerous-direct-browser-access.
-//
-// 3. Body: Gemini usa:
-//      { contents: [{ parts: [{ text: "..." }] }] }
-//    Anthropic usaba:
-//      { messages: [{ role: "user", content: "..." }] }
-//
-// 4. Respuesta: Gemini devuelve el texto en:
-//      data.candidates[0].content.parts[0].text
-//    Anthropic lo devolvía en:
-//      data.content[0].text
-//
-// 5. Modelo: "gemini-2.0-flash" — rápido y económico
+// Por qué: v1 es la versión estable y oficial de la API.
+// v1beta tenía algunos modelos deprecados o con nombres
+// distintos. Con v1 y gemini-2.0-flash el endpoint es estable.
 // ============================================================
 async function callGeminiAPI() {
   const type = el.questionType.value;
@@ -294,8 +284,6 @@ async function callGeminiAPI() {
   const lang = el.langOutput.value;
   const num  = state.numQuestions;
 
-  // Limitamos el texto a ~15,000 caracteres para no exceder
-  // el límite del contexto y mantener costos bajos
   const textPreview = state.pdfText.slice(0, 15000);
 
   const langInstruction = {
@@ -345,74 +333,81 @@ ${textPreview}
 
 Generate the questions now:`;
 
-  el.loadingText.textContent = 'Gemini está generando tus preguntas...';
+  // CAMBIO: v1beta → v1 para usar la versión estable de la API
+  const GEMINI_URL = `https://generativelanguage.googleapis.com/v1/models/gemini-2.0-flash:generateContent?key=${state.apiKey}`;
 
-  // CAMBIO: La API key va en la URL como ?key=...
-  // Gemini no usa headers de autenticación como Anthropic
-  const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${state.apiKey}`;
+  const maxRetries = 4;
+  const baseWait = 15;
 
-  const response = await fetch(GEMINI_URL, {
-    method: 'POST',
-    headers: {
-      // CAMBIO: Solo Content-Type. Eliminamos todos los headers
-      // propietarios de Anthropic que ya no aplican aquí.
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      // CAMBIO: Estructura del body para Gemini.
-      // "contents" con "parts" en lugar de "messages" con "role/content"
-      contents: [
-        {
-          parts: [
-            { text: prompt }
-          ]
-        }
-      ],
-      // CAMBIO: generationConfig reemplaza los parámetros de nivel
-      // superior de Anthropic. max_tokens se llama maxOutputTokens.
-      generationConfig: {
-        maxOutputTokens: 4096,
-        temperature: 0.7,
-      }
-    }),
-  });
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
 
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({}));
-    if (response.status === 400) throw new Error('API key inválida o request incorrecto. Verifica tu clave de Gemini.');
-    if (response.status === 403) throw new Error('Sin permisos. Verifica que Gemini API esté habilitada en tu proyecto de Google Cloud.');
-    if (response.status === 429) throw new Error('Límite de peticiones alcanzado. Espera un momento.');
-    throw new Error(errorData.error?.message || `Error de API: ${response.status}`);
-  }
-
-  const data = await response.json();
-
-  // CAMBIO: Lectura de la respuesta de Gemini
-  // Anthropic: data.content[0].text
-  // Gemini:    data.candidates[0].content.parts[0].text
-  const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
-
-  if (!rawText) {
-    throw new Error('Gemini no devolvió contenido. Intenta de nuevo.');
-  }
-
-  try {
-    const jsonMatch = rawText.match(/\[[\s\S]*\]/);
-    if (!jsonMatch) throw new Error('No se encontró JSON en la respuesta');
-    const questions = JSON.parse(jsonMatch[0]);
-    if (!Array.isArray(questions) || questions.length === 0) {
-      throw new Error('El JSON no contiene preguntas');
+    if (attempt === 1) {
+      el.loadingText.textContent = 'Gemini está generando tus preguntas...';
     }
-    return questions;
-  } catch (e) {
-    console.error('Raw response:', rawText);
-    throw new Error('Error al procesar la respuesta de Gemini. Intenta de nuevo.');
+
+    const response = await fetch(GEMINI_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [
+              { text: prompt }
+            ]
+          }
+        ],
+        generationConfig: {
+          maxOutputTokens: 4096,
+          temperature: 0.7,
+        }
+      }),
+    });
+
+    if (response.status === 429) {
+      if (attempt < maxRetries) {
+        const waitTime = baseWait * Math.pow(2, attempt - 1);
+        await showCountdown(waitTime, attempt, maxRetries);
+        el.loadingText.textContent = `Reintentando... (intento ${attempt + 1}/${maxRetries})`;
+        continue;
+      } else {
+        throw new Error('Límite de peticiones de Gemini agotado. Espera 1-2 minutos y vuelve a intentarlo.');
+      }
+    }
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      if (response.status === 400) throw new Error('API key inválida o request incorrecto. Verifica tu clave de Gemini.');
+      if (response.status === 403) throw new Error('Sin permisos. Verifica que Gemini API esté habilitada en Google Cloud.');
+      if (response.status === 404) throw new Error('Modelo no encontrado. Verifica que tu cuenta tenga acceso a Gemini 2.0.');
+      throw new Error(errorData.error?.message || `Error de API: ${response.status}`);
+    }
+
+    const data = await response.json();
+    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+
+    if (!rawText) {
+      throw new Error('Gemini no devolvió contenido. Intenta de nuevo.');
+    }
+
+    try {
+      const jsonMatch = rawText.match(/\[[\s\S]*\]/);
+      if (!jsonMatch) throw new Error('No se encontró JSON en la respuesta');
+      const questions = JSON.parse(jsonMatch[0]);
+      if (!Array.isArray(questions) || questions.length === 0) {
+        throw new Error('El JSON no contiene preguntas');
+      }
+      return questions;
+    } catch (e) {
+      console.error('Raw response:', rawText);
+      throw new Error('Error al procesar la respuesta de Gemini. Intenta de nuevo.');
+    }
   }
 }
 
 // ============================================================
 // RENDERIZAR EL QUIZ EN EL DOM
-// Recorremos el array de preguntas y creamos el HTML dinámico
 // ============================================================
 function renderQuiz() {
   el.questionsContainer.innerHTML = '';
@@ -480,8 +475,6 @@ function renderQuiz() {
 
   updateProgress();
 
-  // Usamos event delegation — un solo listener en el contenedor
-  // en lugar de uno por cada botón, más eficiente
   el.questionsContainer.addEventListener('click', handleAnswerClick);
   el.questionsContainer.addEventListener('input', handleTextInput);
 
@@ -525,7 +518,6 @@ function handleTextInput(e) {
 
 // ============================================================
 // BARRA DE PROGRESO
-// Muestra cuántas preguntas ha respondido el usuario
 // ============================================================
 function updateProgress() {
   const answered = Object.keys(state.answers).filter(k => state.answers[k] !== '').length;
@@ -537,7 +529,6 @@ function updateProgress() {
 
 // ============================================================
 // VER RESULTADOS
-// Corregimos las respuestas y mostramos feedback visual
 // ============================================================
 el.checkAnswersBtn.addEventListener('click', checkAnswers);
 
@@ -657,7 +648,6 @@ function hideLoading() {
 function showError(msg) {
   el.errorMsg.textContent = msg;
   el.errorToast.classList.remove('hidden');
-  // Auto-ocultar después de 5 segundos
   setTimeout(() => el.errorToast.classList.add('hidden'), 5000);
 }
 
@@ -667,8 +657,6 @@ el.closeToast.addEventListener('click', () => {
 
 // ============================================================
 // UTILIDAD: ESCAPAR HTML para evitar XSS
-// Siempre escapamos texto de fuentes externas antes de
-// insertarlo en el DOM con innerHTML
 // ============================================================
 function escapeHtml(str) {
   if (!str) return '';
